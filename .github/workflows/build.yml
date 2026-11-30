@@ -1,0 +1,48 @@
+name: Build Saad Last z (macOS)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python build deps
+        run: python3 -m pip install --upgrade pyinstaller pillow
+
+      - name: Build the app (frozen engine)
+        run: bash build.sh --frozen
+
+      - name: Zip the app
+        run: |
+          ARCH=$([ "$(uname -m)" = "arm64" ] && echo apple-silicon || echo intel)
+          ditto -c -k --sequesterRsrc --keepParent "Saad Last z.app" "SaadLastZ-mac-$ARCH.zip"
+          echo "ASSET=SaadLastZ-mac-$ARCH.zip" >> "$GITHUB_ENV"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SaadLastZ-mac
+          path: ${{ env.ASSET }}
+
+      - name: Publish to the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest "${{ env.ASSET }}" --title "Saad Last z (latest build)" --notes "Built from ${GITHUB_SHA::7}. Download, unzip, right-click Open the first time."
