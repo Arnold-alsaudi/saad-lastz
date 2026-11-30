@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-13
     steps:
       - uses: actions/checkout@v4
 
@@ -30,19 +30,17 @@ jobs:
 
       - name: Zip the app
         run: |
-          ARCH=$([ "$(uname -m)" = "arm64" ] && echo apple-silicon || echo intel)
-          ditto -c -k --sequesterRsrc --keepParent "Saad Last z.app" "SaadLastZ-mac-$ARCH.zip"
-          echo "ASSET=SaadLastZ-mac-$ARCH.zip" >> "$GITHUB_ENV"
+          ditto -c -k --sequesterRsrc --keepParent "Saad Last z.app" "SaadLastZ-mac.zip"
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: SaadLastZ-mac
-          path: ${{ env.ASSET }}
+          path: SaadLastZ-mac.zip
 
       - name: Publish to the latest release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest "${{ env.ASSET }}" --title "Saad Last z (latest build)" --notes "Built from ${GITHUB_SHA::7}. Download, unzip, right-click Open the first time."
+          gh release create latest "SaadLastZ-mac.zip" --title "Saad Last z (latest build)" --notes "Built from ${GITHUB_SHA::7}. Download, unzip, right-click Open the first time."
