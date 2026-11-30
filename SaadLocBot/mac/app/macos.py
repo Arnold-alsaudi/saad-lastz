@@ -231,6 +231,37 @@ def mouse_position():
     return loc.x, loc.y
 
 
+def ocr(jpeg_bytes):
+    """Read text from a window screenshot with macOS Vision (free, offline, no API key).
+    Returns [(text, cx, cy)] with cx,cy in 0-1000 of the image/window."""
+    try:
+        import Vision
+        from Foundation import NSData
+        data = NSData.dataWithBytes_length_(jpeg_bytes, len(jpeg_bytes))
+        src = Quartz.CGImageSourceCreateWithData(data, None)
+        cg = Quartz.CGImageSourceCreateImageAtIndex(src, 0, None)
+        if cg is None:
+            return []
+        req = Vision.VNRecognizeTextRequest.alloc().init()
+        req.setRecognitionLevel_(1)             # 1 = accurate
+        req.setUsesLanguageCorrection_(False)
+        handler = Vision.VNImageRequestHandler.alloc().initWithCGImage_options_(cg, None)
+        handler.performRequests_error_([req], None)
+        out = []
+        for obs in (req.results() or []):
+            cand = obs.topCandidates_(1)
+            if not cand:
+                continue
+            text = cand[0].string()
+            b = obs.boundingBox()               # normalized 0-1, origin bottom-left
+            cx = (b.origin.x + b.size.width / 2.0) * 1000.0
+            cy = (1.0 - (b.origin.y + b.size.height / 2.0)) * 1000.0   # flip Y to top-left
+            out.append((text, cx, cy))
+        return out
+    except Exception:
+        return []
+
+
 def type_text(s):
     """Type a short unicode string into the focused field (the game's chat box)."""
     for ch in str(s):

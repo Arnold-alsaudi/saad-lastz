@@ -34,6 +34,8 @@ DEFAULTS = {
     "server_to": 416,
     "interval": 3,
     "window_id": 0,
+    "input_x": 0,                   # 0 = auto (center). else 0-1000 position of the chat input box
+    "input_y": 0,                   # 0 = auto (just below the last message)
     "answered_count": 0,
     # license / permissions bookkeeping (read by main.py)
     "lic": {},
@@ -167,8 +169,6 @@ class Engine:
     def start(self):
         if self.running:
             return self.snapshot()
-        if not self._key():
-            return self._set("error", "حط مفتاح Claude (أو Gemini) في الإعدادات")
         if not macos.has_screen_recording():
             try:
                 macos.ask_screen_recording()
@@ -231,28 +231,21 @@ class Engine:
             self.handle(c, win, box)
 
     def read_chat(self, jpeg):
+        """Free on-device OCR (macOS Vision) — no API key. Reads the chat lines, pulls out any
+        text that contains the command prefix, and works out where the chat input box is."""
         prefix = self.cfg.get("prefix") or "!"
-        prompt = (
-            "This is a screenshot of the Last Z game chat on screen. Read the visible chat messages.\n"
-            "Find every message that STARTS WITH \"%s\" (a command typed by a player), e.g. \"%sloc Name 390\".\n"
-            "Also locate the text input box at the bottom where a new message is typed.\n"
-            "Answer ONLY with compact JSON, nothing else:\n"
-            "{\"commands\":[{\"text\":\"the message EXACTLY as written\"}],"
-            "\"input_box\":[x,y],\"send_button\":[x,y]}\n"
-            "x,y are 0-1000 relative to THIS image (center of the element). "
-            "If no command messages are visible, return \"commands\":[] but still give input_box."
-            % (prefix, prefix)
-        )
-        try:
-            if self._provider() == "claude":
-                r = net.ask_claude(self.cfg["claude_key"], self.cfg.get("claude_model"), prompt, jpeg)
-            else:
-                model = net.pick_flash_model(self.cfg["gemini_key"]) if self.cfg.get("gemini_model") in (None, "", "auto") else self.cfg["gemini_model"]
-                r = net.ask_gemini(self.cfg["gemini_key"], model, prompt, jpeg)
-        except Exception as e:
-            self._logline("AI: " + ascii_only(str(getattr(e, "message", e))))
-            return None
-        return r if isinstance(r, dict) else None
+        lines = macos.ocr(jpeg)                 # [(text, cx, cy)]
+        cmds, bottom = [], 0.0
+        for text, cx, cy in lines:
+            if cy > bottom:
+                bottom = cy
+            if prefix in text:
+                cmd_text = text[text.find(prefix):].strip()
+                if len(cmd_text) > len(prefix):
+                    cmds.append({"text": cmd_text})
+        ix = int(self.cfg.get("input_x") or 0) or 500
+        iy = int(self.cfg.get("input_y") or 0) or int(min(975.0, (bottom + 50.0) if bottom else 950.0))
+        return {"commands": cmds, "input_box": [ix, iy]}
 
     def handle(self, c, win, box):
         self._seen.append(db.name_key(c["text"]))

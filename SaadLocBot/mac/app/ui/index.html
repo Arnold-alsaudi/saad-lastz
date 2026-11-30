@@ -76,14 +76,8 @@
   </div>
 
   <div class="card">
-    <h3>الذكاء الاصطناعي (يقرا الشات)</h3>
-    <div class="row seg">
-      <button id="pc" class="sel" onclick="setProvider('claude')">Claude</button>
-      <button id="pg" onclick="setProvider('gemini')">Gemini</button>
-    </div>
-    <div class="row" id="claudeRow"><label>مفتاح Claude</label><input id="claude_key" type="password" placeholder="sk-ant-..."></div>
-    <div class="row" id="geminiRow" style="display:none"><label>مفتاح Gemini</label><input id="gemini_key" type="password" placeholder="AIza..."></div>
-    <div class="row"><button onclick="testAI()">اختبار المفتاح</button><span id="aitest" class="hint"></span></div>
+    <h3>قراءة الشات</h3>
+    <div class="hint">بيقرا الشات <b class="ok">مجاناً</b> من الماك نفسه (Apple Vision) — مش محتاج مفتاح ولا دفع ولا انترنت للقراءة.</div>
   </div>
 
   <div class="card">
@@ -124,16 +118,14 @@
 </div>
 
 <script>
-let api=null, running=false, cfg={}, provider="claude";
+let api=null, running=false, cfg={};
 function $(id){return document.getElementById(id)}
 function ready(fn){ if(window.pywebview&&window.pywebview.api){api=window.pywebview.api;fn()} else setTimeout(()=>ready(fn),120) }
 
 ready(async ()=>{
   const all = await api.get_all();
   cfg = all.config||{};
-  provider = cfg.ai_provider||"claude";
-  for(const k of ["claude_key","gemini_key","prefix","interval","server_from","server_to"]) if($(k)) $(k).value = cfg[k]??"";
-  setProvider(provider,true);
+  for(const k of ["prefix","interval","server_from","server_to"]) if($(k)) $(k).value = cfg[k]??"";
   render(all.state||{});
   dataInfo(all);
   await loadWindows();
@@ -141,18 +133,12 @@ ready(async ()=>{
   await api.license().then(onLicense);
 });
 
-function setProvider(p,silent){
-  provider=p; $("pc").classList.toggle("sel",p==="claude"); $("pg").classList.toggle("sel",p==="gemini");
-  $("claudeRow").style.display = p==="claude"?"":"none"; $("geminiRow").style.display = p==="gemini"?"":"none";
-  if(!silent) save();
-}
 function collect(){
-  return {ai_provider:provider, claude_key:$("claude_key").value, gemini_key:$("gemini_key").value,
-    prefix:$("prefix").value, interval:$("interval").value, server_from:$("server_from").value,
+  return {prefix:$("prefix").value, interval:$("interval").value, server_from:$("server_from").value,
     server_to:$("server_to").value, window_id:$("window").value||0};
 }
 function save(){ if(api) api.save_config(collect()); }
-for(const k of ["claude_key","gemini_key","prefix","interval","server_from","server_to"])
+for(const k of ["prefix","interval","server_from","server_to"])
   document.addEventListener("input",e=>{ if(e.target.id===k) save(); });
 $("window").addEventListener("change",save);
 
@@ -175,9 +161,6 @@ async function toggle(){
   const st = running ? await api.stop() : await api.start();
   render(st);
 }
-async function testAI(){ $("aitest").textContent="..."; save(); const r=await api.test_ai();
-  const ok=String(r).startsWith("ok"); $("aitest").textContent=ok?("✓ "+r.slice(3)):("✗ "+r); $("aitest").className="hint "+(ok?"ok":"bad"); }
-
 function render(s){
   s=s||{}; running=!!s.running;
   $("go").textContent = running?"STOP":"START"; $("go").classList.toggle("on",running);
