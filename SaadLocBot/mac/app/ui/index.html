@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saad Last z</title>
+<style>
+  :root{
+    --bg:#0c1118; --panel:#141b26; --panel2:#1b2432; --line:rgba(255,255,255,.07);
+    --text:#e6ebf2; --dim:#8a94a6; --accent:#28db8f; --accent2:#2db6e6; --danger:#f25a5a; --amber:#f9c23c;
+  }
+  *{box-sizing:border-box; -webkit-user-select:none; user-select:none}
+  body{margin:0; background:var(--bg); color:var(--text); font:13px/1.5 -apple-system,"SF Pro",Segoe UI,Tahoma,sans-serif}
+  .wrap{padding:16px 16px 28px}
+  .brand{display:flex; align-items:center; gap:10px; margin-bottom:14px}
+  .logo{width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,var(--accent),var(--accent2));
+        display:flex;align-items:center;justify-content:center;font-size:20px;color:#04140d}
+  .brand h1{font-size:17px;margin:0;font-weight:800}
+  .brand small{color:var(--accent);font-weight:700;letter-spacing:2px;font-size:10px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:13px;margin-bottom:11px}
+  .row{display:flex;align-items:center;gap:8px;margin:7px 0}
+  label{color:var(--dim);font-size:11px;font-weight:600;flex:0 0 78px}
+  input,select{flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--text);
+        border-radius:8px;padding:8px 9px;font:inherit;outline:none}
+  input:focus,select:focus{border-color:var(--accent)}
+  .mini{flex:0 0 64px}
+  button{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;
+        padding:8px 12px;font:inherit;font-weight:600;cursor:pointer}
+  button:hover{border-color:var(--accent)}
+  .go{width:100%;padding:14px;font-size:15px;font-weight:800;border:none;border-radius:12px;
+      background:linear-gradient(135deg,var(--accent),var(--accent2));color:#04140d;margin-bottom:11px}
+  .go.on{background:rgba(242,90,90,.14);color:var(--danger);border:1.5px solid rgba(242,90,90,.5)}
+  .pill{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:10px;background:var(--panel2)}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--dim)}
+  .dot.on{background:var(--accent)} .dot.err{background:var(--danger)}
+  .status{font-weight:700} .muted{color:var(--dim)}
+  .warn{color:var(--amber);font-size:11px;margin-top:6px}
+  .term{background:#070b11;border:1px solid var(--line);border-radius:8px;padding:9px;height:150px;overflow:auto;
+        font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:#b9c2d0;white-space:pre-wrap}
+  .ok{color:var(--accent)} .bad{color:var(--danger)}
+  h3{font-size:11px;color:var(--dim);letter-spacing:1px;margin:0 0 8px;text-transform:uppercase}
+  .hint{color:var(--dim);font-size:11px;margin-top:5px}
+  .overlay{position:fixed;inset:0;background:rgba(6,9,14,.96);display:none;align-items:center;justify-content:center;
+           padding:24px;text-align:center;z-index:50}
+  .overlay.show{display:flex}
+  .seg{display:flex;gap:6px} .seg button{flex:1}
+  .seg button.sel{border-color:var(--accent);color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">
+    <div class="logo">🛡️</div>
+    <div><h1>Saad <span style="color:var(--accent)">Last z</span></h1><small>LOC BOT</small></div>
+  </div>
+
+  <button id="go" class="go" onclick="toggle()">START</button>
+
+  <div class="card">
+    <div class="pill">
+      <span id="dot" class="dot"></span>
+      <span id="status" class="status">واقف</span>
+      <span style="flex:1"></span>
+      <span class="muted">رد: <b id="answered">0</b></span>
+    </div>
+    <div class="hint" id="winlabel">—</div>
+  </div>
+
+  <div class="card">
+    <h3>نافذة اللعبة</h3>
+    <div class="row">
+      <select id="window"></select>
+      <button onclick="loadWindows()">🔄</button>
+    </div>
+    <div class="hint">افتح Last Z واختار نافذتها. لو مش ظاهرة اضغط التحديث.</div>
+  </div>
+
+  <div class="card">
+    <h3>الذكاء الاصطناعي (يقرا الشات)</h3>
+    <div class="row seg">
+      <button id="pc" class="sel" onclick="setProvider('claude')">Claude</button>
+      <button id="pg" onclick="setProvider('gemini')">Gemini</button>
+    </div>
+    <div class="row" id="claudeRow"><label>مفتاح Claude</label><input id="claude_key" type="password" placeholder="sk-ant-..."></div>
+    <div class="row" id="geminiRow" style="display:none"><label>مفتاح Gemini</label><input id="gemini_key" type="password" placeholder="AIza..."></div>
+    <div class="row"><button onclick="testAI()">اختبار المفتاح</button><span id="aitest" class="hint"></span></div>
+  </div>
+
+  <div class="card">
+    <h3>إعدادات</h3>
+    <div class="row"><label>علامة الأمر</label><input id="prefix" class="mini" value="!"><label style="flex:0 0 60px">الفترة</label><input id="interval" class="mini" type="number" value="3"></div>
+    <div class="row"><label>من سيرفر</label><input id="server_from" class="mini" type="number" value="385"><label style="flex:0 0 60px">لحد</label><input id="server_to" class="mini" type="number" value="416"></div>
+  </div>
+
+  <div class="card" id="dataCard">
+    <h3>بيانات الاتصال</h3>
+    <div id="dataState" class="hint">—</div>
+    <div class="warn" id="dataWarn" style="display:none"></div>
+    <div class="row"><button onclick="openData()">افتح مجلد البيانات</button></div>
+  </div>
+
+  <div class="card">
+    <h3>الصلاحيات</h3>
+    <div class="row"><span id="permScreen">تسجيل الشاشة: —</span><span style="flex:1"></span><button onclick="askScreen()">فعّل</button></div>
+    <div class="row"><span id="permAx">إمكانية الوصول: —</span><span style="flex:1"></span><button onclick="askAx()">فعّل</button></div>
+  </div>
+
+  <div class="card">
+    <h3>السجل</h3>
+    <div id="term" class="term"></div>
+  </div>
+</div>
+
+<div id="overlay" class="overlay">
+  <div>
+    <div style="font-size:40px">🔒</div>
+    <h2 id="ovTitle">—</h2>
+    <p id="ovMsg" class="muted"></p>
+    <div id="ovUnlock" style="display:none">
+      <input id="ovPass" type="password" placeholder="الباسورد" style="margin:8px 0">
+      <button onclick="doUnlock()">فتح</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let api=null, running=false, cfg={}, provider="claude";
+function $(id){return document.getElementById(id)}
+function ready(fn){ if(window.pywebview&&window.pywebview.api){api=window.pywebview.api;fn()} else setTimeout(()=>ready(fn),120) }
+
+ready(async ()=>{
+  const all = await api.get_all();
+  cfg = all.config||{};
+  provider = cfg.ai_provider||"claude";
+  for(const k of ["claude_key","gemini_key","prefix","interval","server_from","server_to"]) if($(k)) $(k).value = cfg[k]??"";
+  setProvider(provider,true);
+  render(all.state||{});
+  dataInfo(all);
+  await loadWindows();
+  perms();
+  await api.license().then(onLicense);
+});
+
+function setProvider(p,silent){
+  provider=p; $("pc").classList.toggle("sel",p==="claude"); $("pg").classList.toggle("sel",p==="gemini");
+  $("claudeRow").style.display = p==="claude"?"":"none"; $("geminiRow").style.display = p==="gemini"?"":"none";
+  if(!silent) save();
+}
+function collect(){
+  return {ai_provider:provider, claude_key:$("claude_key").value, gemini_key:$("gemini_key").value,
+    prefix:$("prefix").value, interval:$("interval").value, server_from:$("server_from").value,
+    server_to:$("server_to").value, window_id:$("window").value||0};
+}
+function save(){ if(api) api.save_config(collect()); }
+for(const k of ["claude_key","gemini_key","prefix","interval","server_from","server_to"])
+  document.addEventListener("input",e=>{ if(e.target.id===k) save(); });
+$("window").addEventListener("change",save);
+
+async function loadWindows(){
+  const ws = await api.list_windows();
+  const sel=$("window"); const cur=cfg.window_id||0; sel.innerHTML="";
+  const o0=document.createElement("option"); o0.value=0; o0.textContent="تلقائي (أفضل تخمين)"; sel.appendChild(o0);
+  for(const w of ws){ const o=document.createElement("option"); o.value=w.id; o.textContent=w.label+(w.score>0?"  ★":""); if(w.id==cur)o.selected=true; sel.appendChild(o); }
+}
+async function perms(){
+  const p = await api.permissions();
+  $("permScreen").textContent = "تسجيل الشاشة: "+(p.screen?"✓":"✗"); $("permScreen").className = p.screen?"ok":"bad";
+  $("permAx").textContent = "إمكانية الوصول: "+(p.ax?"✓":"✗"); $("permAx").className = p.ax?"ok":"bad";
+}
+function askScreen(){ api.ask_screen(); setTimeout(perms,1500); }
+function askAx(){ api.ask_ax(); setTimeout(perms,1500); }
+
+async function toggle(){
+  save();
+  const st = running ? await api.stop() : await api.start();
+  render(st);
+}
+async function testAI(){ $("aitest").textContent="..."; save(); const r=await api.test_ai();
+  const ok=String(r).startsWith("ok"); $("aitest").textContent=ok?("✓ "+r.slice(3)):("✗ "+r); $("aitest").className="hint "+(ok?"ok":"bad"); }
+
+function render(s){
+  s=s||{}; running=!!s.running;
+  $("go").textContent = running?"STOP":"START"; $("go").classList.toggle("on",running);
+  $("status").textContent = s.status||"واقف";
+  $("answered").textContent = s.answered??0;
+  $("winlabel").textContent = s.window||"—";
+  const d=$("dot"); d.className="dot"+(s.state==="running"?" on":s.state==="error"?" err":"");
+  if(s.logs){ const t=$("term"); t.textContent=s.logs.join("\n"); t.scrollTop=t.scrollHeight; }
+  if(typeof s.screen_ok!=="undefined"){ $("permScreen").textContent="تسجيل الشاشة: "+(s.screen_ok?"✓":"✗"); $("permScreen").className=s.screen_ok?"ok":"bad"; }
+}
+window.onState = render;
+
+function dataInfo(all){
+  const ok = all.has_login;
+  $("dataState").innerHTML = "login.bin: "+(ok?"<span class='ok'>موجود ✓</span>":"<span class='bad'>ناقص ✗</span>");
+  const w=$("dataWarn");
+  if(!ok){ w.style.display=""; w.textContent="حط login.bin و gamebot.db في مجلد البيانات عشان البحث يشتغل."; }
+  else w.style.display="none";
+  window._dataDir = all.data_dir;
+}
+function openData(){ if(window._dataDir) api.open_url(window._dataDir); }
+
+function onLicense(l){
+  const ov=$("overlay");
+  if(!l || l.status==="active"){ ov.classList.remove("show"); return; }
+  ov.classList.add("show");
+  $("ovTitle").textContent = l.status==="locked"?"التطبيق مقفول":l.status==="offline"?"غير متصل":"موقوف";
+  $("ovMsg").textContent = l.message||"";
+  $("ovUnlock").style.display = l.status==="locked"?"":"none";
+}
+window.onLicense = onLicense;
+async function doUnlock(){ const ok=await api.unlock($("ovPass").value); if(ok) $("overlay").classList.remove("show"); else $("ovPass").value=""; }
+</script>
+</body>
+</html>
