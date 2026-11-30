@@ -25,6 +25,38 @@ jobs:
       - name: Build the app (frozen engine)
         run: bash build.sh --frozen
 
+      - name: Smoke test engine and dashboard
+        run: |
+          export LASTZ_NO_BROWSER=1
+          export LASTZ_HOME="$RUNNER_TEMP/lzhome"
+          mkdir -p "$LASTZ_HOME"
+          "Saad Last z.app/Contents/Resources/engine/SaadLastZEngine" > engine.log 2>&1 &
+          EPID=$!
+          ok=0
+          for i in $(seq 1 25); do
+            curl -fsS http://127.0.0.1:8765 >/dev/null 2>&1 && ok=1 && break
+            sleep 1
+          done
+          echo "=== engine.log ==="; cat engine.log || true
+          kill $EPID 2>/dev/null || true
+          if [ "$ok" = "1" ]; then echo "DASHBOARD OK"; else echo "DASHBOARD FAILED"; exit 1; fi
+
+      - name: Screenshot the UI
+        continue-on-error: true
+        run: |
+          open "Saad Last z.app"
+          sleep 6
+          screencapture -x ui.png || true
+
+      - name: Upload test results
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test
+          path: |
+            ui.png
+            engine.log
+          if-no-files-found: warn
+
       - name: Zip the app
         run: ditto -c -k --sequesterRsrc --keepParent "Saad Last z.app" SaadLastZ-mac.zip
 
