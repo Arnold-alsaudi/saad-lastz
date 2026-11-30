@@ -100,6 +100,12 @@
   </div>
 
   <div class="card">
+    <h3>معايرة (للمطوّر)</h3>
+    <div class="hint">افتح شاشات اللعبة المختلفة (قايمة المحادثات، جوه الشات) ودوس "صوّر" عند كل واحدة — وابعت فولدر <b>calibration</b> للمطوّر عشان يظبط البوت يفتح الشات لوحده.</div>
+    <div class="row"><button onclick="capture()">📸 صوّر الشاشة دلوقتي</button><span id="capmsg" class="hint"></span></div>
+  </div>
+
+  <div class="card">
     <h3>السجل</h3>
     <div id="term" class="term"></div>
   </div>
@@ -182,6 +188,9 @@ function dataInfo(all){
   window._dataDir = all.data_dir;
 }
 function openData(){ if(window._dataDir) api.open_url(window._dataDir); }
+async function capture(){ $("capmsg").textContent="..."; const r=await api.capture_diag();
+  const ok=String(r).startsWith("ok"); $("capmsg").textContent = ok?("✓ اتصوّرت — "+r.slice(3)):("✗ "+r);
+  $("capmsg").className="hint "+(ok?"ok":"bad"); }
 
 function onLicense(l){
   const ov=$("overlay");

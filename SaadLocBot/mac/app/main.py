@@ -184,6 +184,31 @@ class Api:
     def ask_ax(self):
         macos.ask_accessibility()
 
+    # ---- calibration: capture screenshot + OCR for the developer to tune the Mac UI
+    def capture_diag(self):
+        e = self._engine
+        win = e.resolve_window()
+        if not win:
+            return "مفيش نافذة لعبة مختارة"
+        jpeg = macos.capture_jpeg(win["id"], max_width=1400)
+        if not jpeg:
+            return "مش قادر يصوّر — راجع إذن تسجيل الشاشة"
+        folder = os.path.join(CONFIG_DIR, "calibration")
+        os.makedirs(folder, exist_ok=True)
+        ts = time.strftime("%H%M%S")
+        try:
+            with open(os.path.join(folder, "shot_%s.jpg" % ts), "wb") as f:
+                f.write(jpeg)
+            ocr = macos.ocr(jpeg)
+            data = {"window": {k: win.get(k) for k in ("w", "h", "x", "y")},
+                    "ocr": [{"text": t, "x": round(x), "y": round(y)} for (t, x, y) in ocr]}
+            with open(os.path.join(folder, "ocr_%s.json" % ts), "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=1)
+        except Exception as ex:
+            return "فشل الحفظ: " + str(ex)
+        macos.open_url(folder)
+        return "ok:" + str(len(ocr)) + " سطر"
+
     # ---- tests & updates
     def test_ai(self):
         e = self._engine
