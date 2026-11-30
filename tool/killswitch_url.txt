@@ -1,0 +1,3 @@
+# The tool reads this license file every few minutes to know whether it may run.
+# Point it at the RAW license.json in your GitHub repo. Change the repo name if different.
+https://raw.githubusercontent.com/Arnold-alsaudi/saad-lastz/main/license.json
