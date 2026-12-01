@@ -34,8 +34,9 @@ DEFAULTS = {
     "server_to": 416,
     "interval": 3,
     "window_id": 0,
-    "input_x": 0,                   # 0 = auto (center). else 0-1000 position of the chat input box
-    "input_y": 0,                   # 0 = auto (just below the last message)
+    "input_x": 400,                 # 0-1000 position of the chat input box (tuned from calibration)
+    "input_y": 948,                 # the "Tap to enter text" row sits at ~951
+    "read_max_y": 912,              # text below this (the input box strip) is ignored while reading
     "answered_count": 0,
     # license / permissions bookkeeping (read by main.py)
     "lic": {},
@@ -213,7 +214,7 @@ class Engine:
             return self._set("error", "مش لاقي نافذة اللعبة")
         macos.ensure_front(win)
         time.sleep(0.4)
-        jpeg = macos.capture_jpeg(win["id"])
+        jpeg = macos.capture_jpeg(win["id"], max_width=1500)   # higher res = cleaner OCR
         if not jpeg:
             return self._set("error", "مش قادر يصوّر الشاشة — راجع إذن تسجيل الشاشة")
         read = self.read_chat(jpeg)
@@ -236,13 +237,21 @@ class Engine:
         prefix = self.cfg.get("prefix") or "!"
         lines = macos.ocr(jpeg)                 # [(text, cx, cy)]
         cmds, bottom = [], 0.0
+        read_max = int(self.cfg.get("read_max_y") or 0) or 910   # ignore the bottom input strip
         for text, cx, cy in lines:
             if cy > bottom:
                 bottom = cy
+            # the input box at the bottom = where the user is still TYPING; never read a command from there
+            if cy > read_max:
+                continue
+            # skip the bot's OWN location replies (they carry "#:" / "X:" / "Y:"), only read fresh commands
+            if "#:" in text or "X:" in text or "Y:" in text or "not found" in text:
+                continue
             if prefix in text:
                 cmd_text = text[text.find(prefix):].strip()
+                # the name part shouldn't be absurdly long (a clean command is short)
                 if len(cmd_text) > len(prefix):
-                    cmds.append({"text": cmd_text})
+                    cmds.append({"text": cmd_text[:28]})
         ix = int(self.cfg.get("input_x") or 0) or 500
         iy = int(self.cfg.get("input_y") or 0) or int(min(975.0, (bottom + 50.0) if bottom else 950.0))
         return {"commands": cmds, "input_box": [ix, iy]}
