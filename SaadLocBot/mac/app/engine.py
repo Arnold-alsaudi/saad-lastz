@@ -263,32 +263,52 @@ class Engine:
         if not cmd:
             return
         self._set("running", "بيدور على " + ascii_only(cmd["name"]))
-        reply = self.lookup_reply(cmd)
-        if not reply:
+        replies = self.lookup_reply(cmd)
+        if not replies:
             where = (" #%d" % cmd["server"]) if cmd["server"] else ""
-            reply = "%s%s: not found" % (ascii_only(cmd["name"]), where)
-        self.send_reply(reply, win, box)
+            replies = ["%s%s: not found" % (ascii_only(cmd["name"]), where)]
+        for r in replies:
+            if not self.running:
+                break
+            self.send_reply(r, win, box)
+            time.sleep(0.5)
         self.cfg["answered_count"] = int(self.cfg.get("answered_count") or 0) + 1
         self.cfg.save()
-        self._logline(ascii_only(cmd["text"]) + " -> " + reply)
+        self._logline(ascii_only(cmd["text"]) + " -> " + " || ".join(replies))
         self._set("running", "بيراقب الشات")
 
     def lookup_reply(self, cmd):
-        try:
-            if cmd["kind"] == "where":
-                hits = locate.find(cmd["name"], cmd["server"], engine=self._game)
-                if hits:
-                    return locate.reply_for(hits[0])
-                return None
-            p = self._game.lookup(cmd["name"], cmd["server"])
-            if not p:
-                return None
-            return self._info_reply(p)
-        except direct.OutOfRange as oor:
-            return "%s is in #%s (outside range)" % (ascii_only(oor.player_name), oor.server)
-        except Exception as e:
-            self._logline("lookup: " + ascii_only(str(e)))
+        """Builds the reply straight from the stored data (power/alliance + castle) — no live
+        connection needed for players already in the database. Returns a list of chat lines."""
+        players = db.find_players(cmd["name"], cmd["server"])
+        if not players:
             return None
+        p = players[0]
+        srv = cmd["server"] or p["server"]
+        name = ascii_only(p["name"]) or "player"
+        tag = "[%s]" % ascii_only(p["tag"]) if p["tag"] else ""
+        replies = []
+        # 1) info line from the index (works offline / even if the game connection is busy)
+        power = p["power"] if p["power"] is not None else p["migrate_power"]
+        info = "%s%s #%s | Power: %s" % (tag, name, srv, self._fmt(power))
+        if p["migrate_power"]:
+            info += " | Mig: %s" % self._fmt(p["migrate_power"])
+        replies.append(info)
+        # 2) castle location — stored first (no connection), else a live scan if we can
+        loc = None
+        cas = db.get_castle(p["uid"], srv) if srv else None
+        if cas:
+            loc = "%s%s [#:%s X:%s Y:%s]" % (tag, name, srv, cas["x"] - 1, cas["y"])
+        else:
+            try:
+                hits = locate.find(cmd["name"], srv, engine=self._game)
+                if hits:
+                    loc = locate.reply_for(hits[0])
+            except Exception as e:
+                self._logline("scan: " + ascii_only(str(e)))
+        if loc:
+            replies.append(loc)
+        return replies
 
     @staticmethod
     def _fmt(n):
