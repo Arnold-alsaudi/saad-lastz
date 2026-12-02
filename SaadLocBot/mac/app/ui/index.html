@@ -100,6 +100,22 @@
   </div>
 
   <div class="card">
+    <h3>سكان سيرفر (يملا البيانات)</h3>
+    <div class="row">
+      <input id="scan_server" type="number" placeholder="رقم السيرفر (مثلاً 405)" style="flex:1">
+      <button id="scanbtn" onclick="toggleScan()">Scan</button>
+    </div>
+    <div id="scanbar" style="display:none;margin-top:8px">
+      <div style="height:9px;background:var(--panel2);border-radius:6px;overflow:hidden">
+        <div id="scanfill" style="height:100%;width:0%;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .3s"></div>
+      </div>
+      <div class="hint" style="margin-top:6px"><b id="scanpct">0%</b> · الوقت المقدّر: <b id="scaneta">—</b> · لقى: <b id="scanfound">0</b></div>
+      <div class="hint" id="scanstatus"></div>
+    </div>
+    <div class="hint">بيمسح السيرفر كله ويخزّن القلاع في الداتابيز. (محتاج الاتصال — اعمله وانت مش لاعب على نفس الحساب.)</div>
+  </div>
+
+  <div class="card">
     <h3>معايرة (للمطوّر)</h3>
     <div class="hint">افتح شاشات اللعبة المختلفة (قايمة المحادثات، جوه الشات) ودوس "صوّر" عند كل واحدة — وابعت فولدر <b>calibration</b> للمطوّر عشان يظبط البوت يفتح الشات لوحده.</div>
     <div class="row"><button onclick="capture()">📸 صوّر الشاشة دلوقتي</button><span id="capmsg" class="hint"></span></div>
@@ -176,6 +192,7 @@ function render(s){
   const d=$("dot"); d.className="dot"+(s.state==="running"?" on":s.state==="error"?" err":"");
   if(s.logs){ const t=$("term"); t.textContent=s.logs.join("\n"); t.scrollTop=t.scrollHeight; }
   if(typeof s.screen_ok!=="undefined"){ $("permScreen").textContent="تسجيل الشاشة: "+(s.screen_ok?"✓":"✗"); $("permScreen").className=s.screen_ok?"ok":"bad"; }
+  renderScan(s.scan);
 }
 window.onState = render;
 
@@ -191,6 +208,15 @@ function openData(){ if(window._dataDir) api.open_url(window._dataDir); }
 async function capture(){ $("capmsg").textContent="..."; const r=await api.capture_diag();
   const ok=String(r).startsWith("ok"); $("capmsg").textContent = ok?("✓ اتصوّرت — "+r.slice(3)):("✗ "+r);
   $("capmsg").className="hint "+(ok?"ok":"bad"); }
+
+let scanning=false;
+function toggleScan(){ if(scanning){ api.scan_stop(); return; } const srv=$("scan_server").value; if(!srv) return;
+  $("scanbar").style.display=""; api.scan_server(srv); }
+function renderScan(sc){ if(!sc) return; scanning=!!sc.running;
+  $("scanbtn").textContent = scanning?"إيقاف":"Scan";
+  if(sc.running || sc.percent>0) $("scanbar").style.display="";
+  $("scanfill").style.width=(sc.percent||0)+"%"; $("scanpct").textContent=(sc.percent||0)+"%";
+  $("scaneta").textContent=sc.eta||"—"; $("scanfound").textContent=sc.found||0; $("scanstatus").textContent=sc.status||""; }
 
 function onLicense(l){
   const ov=$("overlay");

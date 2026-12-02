@@ -209,6 +209,13 @@ class Api:
         macos.open_url(folder)
         return "ok:" + str(len(ocr)) + " سطر"
 
+    # ---- map scan (fill the database for a server)
+    def scan_server(self, server):
+        return self._engine.scan_server(server)
+
+    def scan_stop(self):
+        return self._engine.scan_stop()
+
     # ---- tests & updates
     def test_ai(self):
         e = self._engine

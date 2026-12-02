@@ -112,6 +112,7 @@ class Engine:
         self._seen = deque(maxlen=80)        # name_keys of answered command texts (dedup)
         self._game = None                    # direct.Engine (the game-server connection)
         self.logs = deque(maxlen=120)
+        self.scan = {"running": False, "server": 0, "percent": 0, "eta": "", "found": 0, "status": ""}
 
     # ------------------------------------------------------------ state
 
@@ -128,6 +129,7 @@ class Engine:
             "screen_ok": macos.has_screen_recording(),
             "ax_ok": macos.has_accessibility(),
             "logs": list(self.logs)[-40:],
+            "scan": dict(self.scan),
         }
 
     def _set(self, state=None, status=None):
@@ -339,3 +341,107 @@ class Engine:
         time.sleep(0.25)
         macos.press_return()
         time.sleep(0.3)
+
+    # ------------------------------------------------------------ map scan (fill the database)
+
+    @staticmethod
+    def _fmt_time(sec):
+        sec = int(max(0, sec))
+        if sec >= 60:
+            return "~%dد %02dث" % (sec // 60, sec % 60)
+        return "~%dث" % sec
+
+    def scan_server(self, server):
+        """Starts a full map scan of a state in the background, reporting % and ETA."""
+        if self.scan["running"]:
+            return self.scan
+        try:
+            server = int(server)
+        except (TypeError, ValueError):
+            self.scan.update(status="رقم سيرفر غلط")
+            return self.scan
+        import threading
+        threading.Thread(target=self._scan_run, args=(server,), daemon=True).start()
+        return self.scan
+
+    def scan_stop(self):
+        self.scan["running"] = False
+        return self.scan
+
+    def _push_scan(self):
+        try:
+            self.on_change(self.snapshot())
+        except Exception:
+            pass
+
+    def _scan_run(self, server):
+        SX, SY = 16, 28
+        views = [(x, y) for x in range(8, 1000, SX) for y in range(14, 1000, SY)]
+        total = len(views)
+        if self._game is None:
+            try:
+                self._game = direct.Engine(log=lambda m: None)
+            except Exception as ex:
+                self.scan.update(running=False, status="مشكلة اتصال: " + ascii_only(str(ex)))
+                self._push_scan()
+                return
+        e = self._game
+        import time as _t
+        seen, found = set(), 0
+        t0 = _t.time()
+        self.scan.update(running=True, server=server, percent=0, eta="", found=0, status="بيبدأ المسح")
+        self._push_scan()
+        self._logline("بدأ سكان سيرفر %d" % server)
+        for i, (cx, cy) in enumerate(views):
+            if not self.scan["running"]:
+                self.scan["status"] = "اتوقف"
+                break
+            r = None
+            for _ in range(2):                       # one gentle retry for a throttled view
+                try:
+                    r = e.req("world.get.new", {"type": 0, "x": cx, "y": cy, "is_portrait": 1, "timeStamp": 0,
+                              "serverId": server, "marchLimit": 300, "viewLvl": 0, "worldId": 0}, timeout=12)
+                except Exception:
+                    r = None
+                if r and r.get("pointsIds"):
+                    break
+                _t.sleep(0.8)
+            if r:
+                for blob, pid in zip(r.get("points") or [], r.get("pointsIds") or []):
+                    owner, lvl, name = locate._blob_castle(blob)
+                    if not owner or not owner.isdigit() or len(owner) < 14:
+                        continue
+                    x, y = pid % 1000, pid // 1000
+                    if (owner, x, y) not in seen:
+                        seen.add((owner, x, y))
+                        found += 1
+                        try:
+                            db.conn().execute(
+                                "INSERT INTO positions(uid,server,x,y,updated) VALUES(?,?,?,?,?) "
+                                "ON CONFLICT(uid,x,y) DO UPDATE SET updated=excluded.updated",
+                                (owner, server, x, y, _t.time()))
+                        except Exception:
+                            pass
+                    if name:                          # home castle: store the player + its castle
+                        try:
+                            db.upsert_player(owner, name, server)
+                            db.upsert_castle(owner, server, x, y, lvl)
+                        except Exception:
+                            pass
+            _t.sleep(0.2)
+            if i % 15 == 0 or i == total - 1:
+                done = i + 1
+                el = _t.time() - t0
+                pct = int(done * 100 / total)
+                rem = (el / done) * (total - done) if done else 0
+                self.scan.update(percent=pct, eta=self._fmt_time(rem), found=found, status="بيمسح")
+                self._push_scan()
+        if self.scan["running"]:
+            self.scan.update(percent=100, status="خلص المسح ✓")
+            try:
+                db.set_setting("scanned_%d" % server, _t.time())
+            except Exception:
+                pass
+        self.scan.update(running=False, found=found)
+        self._logline("خلص سكان سيرفر %d — %d موقع" % (server, found))
+        self._push_scan()
