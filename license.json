@@ -1,6 +1,1 @@
-{
-  "clients": {
-    "saad-mac": { "status": "active", "message": "" },
-    "saad-win": { "status": "active", "message": "" }
-  }
-}
+{"clients": {"saad-mac": {"status": "disabled", "message": "للتفعيل تواصل مع المطوّر"}, "saad-win": {"status": "disabled", "message": "للتفعيل تواصل مع المطوّر"}}}
