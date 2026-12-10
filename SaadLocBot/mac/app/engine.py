@@ -8,6 +8,7 @@ on any machine that can reach the game server once login.bin is present.
 """
 import json
 import os
+import threading
 import time
 import unicodedata
 from collections import deque
@@ -45,6 +46,8 @@ DEFAULTS = {
     "last_version": 0,
     "perm_version": 0,
 }
+
+_SEND_LOCK = threading.Lock()
 
 WHERE_WORDS = ("where", "loc", "location", "pos", "where?")
 INFO_WORDS = ("info", "power", "migration", "migrate", "mig", "stats")
@@ -172,6 +175,11 @@ class Engine:
     def start(self):
         if self.running:
             return self.snapshot()
+        old = self._thread
+        if old is not None and old.is_alive():
+            old.join(timeout=15)              # never let two loops type into the chat at once
+            if old.is_alive():
+                return self._set("stopped", "لسه بيخلص الرد اللي فات — دوس START تاني بعد ثواني")
         if not macos.has_screen_recording():
             try:
                 macos.ask_screen_recording()
@@ -201,7 +209,8 @@ class Engine:
     # ------------------------------------------------------------ loop
 
     def run(self):
-        while self.running:
+        me = threading.current_thread()
+        while self.running and self._thread is me:
             try:
                 self.tick()
             except Exception as e:
@@ -247,10 +256,14 @@ class Engine:
             if cy > read_max:
                 continue
             # skip the bot's OWN location replies (they carry "#:" / "X:" / "Y:"), only read fresh commands
-            if "#:" in text or "X:" in text or "Y:" in text or "not found" in text:
+            t = text.strip()
+            low = t.lower()
+            if any(k in low for k in ("#:", "x:", "y:", "not found", "power", "mig:", "|")):
                 continue
-            if prefix in text:
-                cmd_text = text[text.find(prefix):].strip()
+            # a real command STARTS with the prefix; text with the prefix in the middle is
+            # usually OCR reading a "|" of the bot's own reply as "!"
+            if t.startswith(prefix):
+                cmd_text = t
                 # the name part shouldn't be absurdly long (a clean command is short)
                 if len(cmd_text) > len(prefix):
                     cmds.append({"text": cmd_text[:28]})
@@ -270,7 +283,7 @@ class Engine:
             where = (" #%d" % cmd["server"]) if cmd["server"] else ""
             replies = ["%s%s: not found" % (ascii_only(cmd["name"]), where)]
         for r in replies:
-            if not self.running:
+            if not self.running or self._thread is not threading.current_thread():
                 break
             self.send_reply(r, win, box)
             time.sleep(0.5)
@@ -289,28 +302,25 @@ class Engine:
         srv = cmd["server"] or p["server"]
         name = ascii_only(p["name"]) or "player"
         tag = "[%s]" % ascii_only(p["tag"]) if p["tag"] else ""
-        replies = []
-        # 1) info line from the index (works offline / even if the game connection is busy)
+        # ONE final message: info + castle coordinates (nothing sent while still searching)
         power = p["power"] if p["power"] is not None else p["migrate_power"]
         info = "%s%s #%s | Power: %s" % (tag, name, srv, self._fmt(power))
         if p["migrate_power"]:
             info += " | Mig: %s" % self._fmt(p["migrate_power"])
-        replies.append(info)
-        # 2) castle location — stored first (no connection), else a live scan if we can
-        loc = None
+        xy = None
         cas = db.get_castle(p["uid"], srv) if srv else None
         if cas:
-            loc = "%s%s [#:%s X:%s Y:%s]" % (tag, name, srv, cas["x"] - 1, cas["y"])
+            xy = (cas["x"] - 1, cas["y"])
         else:
             try:
                 hits = locate.find(cmd["name"], srv, engine=self._game)
                 if hits:
-                    loc = locate.reply_for(hits[0])
+                    xy = (hits[0]["x"], hits[0]["y"])          # find() already returns display x
             except Exception as e:
                 self._logline("scan: " + ascii_only(str(e)))
-        if loc:
-            replies.append(loc)
-        return replies
+        if xy:
+            info += " | X:%s Y:%s" % xy
+        return [info]
 
     @staticmethod
     def _fmt(n):
@@ -334,13 +344,14 @@ class Engine:
         if not box:
             self._logline("مش لاقي خانة الكتابة في الشات")
             return
-        x, y = macos.to_screen(win, box[0], box[1])
-        macos.click(x, y)
-        time.sleep(0.35)
-        macos.type_text(text)
-        time.sleep(0.25)
-        macos.press_return()
-        time.sleep(0.3)
+        with _SEND_LOCK:                      # one message typed at a time, never interleaved
+            x, y = macos.to_screen(win, box[0], box[1])
+            macos.click(x, y)
+            time.sleep(0.35)
+            macos.type_text(text)
+            time.sleep(0.3)
+            macos.press_return()
+            time.sleep(0.4)
 
     # ------------------------------------------------------------ map scan (fill the database)
 

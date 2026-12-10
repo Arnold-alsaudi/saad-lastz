@@ -269,7 +269,8 @@ def type_text(s):
             e = Quartz.CGEventCreateKeyboardEvent(None, 0, down)
             Quartz.CGEventKeyboardSetUnicodeString(e, len(ch), ch)
             Quartz.CGEventPost(Quartz.kCGHIDEventTap, e)
-        time.sleep(0.02)
+            time.sleep(0.008)
+        time.sleep(0.03)
 
 
 def press_return():
