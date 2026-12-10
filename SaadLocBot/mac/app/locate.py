@@ -1,4 +1,4 @@
-﻿"""
+"""
 Player locator: scans a state's world map through the direct connection and records
 every city's owner and coordinates, so a name can be turned into x/y instantly.
 
@@ -126,7 +126,7 @@ class Locator:
                     empties += 1
                     if empties >= 2:
                         missed.extend(chunk)          # ask these again after the pause
-                        self.log(f"locate: {server} throttled â€” pausing")
+                        self.log(f"locate: {server} throttled — pausing")
                         time.sleep(15)
                         empties = 0
                         continue
@@ -152,7 +152,7 @@ class Locator:
         self._save(buf)
         if seen:                       # an empty result means something went wrong: scan it again later
             db.set_setting(f"scanned_{server}", time.time())
-        self.log(f"locate: state {server} scanned â€” {len(seen)} cities in {time.time() - t0:.0f}s")
+        self.log(f"locate: state {server} scanned — {len(seen)} cities in {time.time() - t0:.0f}s")
         return len(seen)
 
     @staticmethod
@@ -179,7 +179,7 @@ def scan_range(lo, hi, engine=None, stop=lambda: False, log=print):
         try:
             found = loc.scan(server, stop=stop)
             if found < 200:             # the server throttled us: wait and take one more run at it
-                log(f"locate: state {server} looked thin ({found}) â€” retrying")
+                log(f"locate: state {server} looked thin ({found}) — retrying")
                 time.sleep(20)
                 loc.scan(server, stop=stop)
         except Exception as ex:
@@ -240,10 +240,10 @@ def _tile_castle(engine, server, x, y):
 SCAN_SX, SCAN_SY = 16, 28         # dense live-scan step: same overlap the thorough scan uses
 
 
-def scan_for(engine, server, uid, hint_rows=None, progress=None, deadline=None):
+def scan_for(engine, server, uid, hint_rows=None, progress=None, deadline=None, step=None, stop=None):
     """Live-scans a state for the player's home castle and returns (x, y) or None.
     Looks around the player's known tiles first (a moved castle is usually nearby), then
-    sweeps the WHOLE map densely â€” retrying throttled views â€” until the castle is found or
+    sweeps the WHOLE map densely — retrying throttled views — until the castle is found or
     the map is exhausted. Calls progress(seconds) every ~15s so the asker sees it working.
     deadline is None by default, so it keeps searching the whole state until it finds it."""
     t0 = time.time()
@@ -265,32 +265,53 @@ def scan_for(engine, server, uid, hint_rows=None, progress=None, deadline=None):
             add(x, y)
 
     last = 0
-    for (cx, cy) in centers:
+    total = len(centers)
+    BATCH = 12                                        # views asked in one go (same as the full scan)
+    i = 0
+    retry = []
+    while i < total or retry:
         if deadline and time.time() - t0 > deadline:
             break
-        r = None
-        for _ in range(2):                            # one gentle retry for a throttled/empty view
-            try:
-                r = _view(engine, server, cx, cy)
-            except Exception:
-                r = None
-            if r and r.get("pointsIds"):
-                break
-            time.sleep(0.8)
-        if not r:
-            continue
-        for blob, pid in zip(r.get("points") or [], r.get("pointsIds") or []):
-            owner, lvl, name = _blob_castle(blob)
-            if str(owner) == str(uid) and name and (main is None or lvl == main):
+        if stop and stop():
+            break
+        if i < total:
+            chunk = centers[i:i + BATCH]
+            i += len(chunk)
+        else:                                         # one more pass over views that came back empty
+            chunk, retry = retry[:BATCH], retry[BATCH:]
+            chunk = [c + (True,) for c in chunk]
+        params = [{"type": 0, "x": int(c[0]), "y": int(c[1]), "is_portrait": 1, "timeStamp": 0,
+                   "serverId": int(server), "marchLimit": 300, "viewLvl": 0, "worldId": 0}
+                  for c in chunk]
+        try:
+            replies = engine.request_many("world.get.new", params)
+        except Exception:
+            replies = []
+            time.sleep(2)
+        got = {(p["x"], p["y"]) for p, r in replies if r and r.get("pointsIds")}
+        for c in chunk:
+            if (int(c[0]), int(c[1])) not in got and len(c) == 2:
+                retry.append(c)
+        if replies and not got:
+            time.sleep(4)                             # throttled: ease off a little
+        for _, r in replies:
+            for blob, pid in zip((r or {}).get("points") or [], (r or {}).get("pointsIds") or []):
+                owner, lvl, name = _blob_castle(blob)
+                if not (owner and name):
+                    continue
                 x, y = pid % 1000, pid // 1000
-                _Locator_save(uid, server, x, y)
-                db.upsert_castle(uid, server, x, y, lvl)   # remember it so next time is instant
-                return x, y
+                if str(owner) == str(uid) and (main is None or lvl == main):
+                    _Locator_save(uid, server, x, y)
+                    db.upsert_castle(uid, server, x, y, lvl)   # remember it so next time is instant
+                    return x, y
         el = time.time() - t0
-        if progress and el - last >= 15:
+        if el - last >= 15:
             last = el
-            progress(int(el))
-        time.sleep(0.2)
+            if progress:
+                progress(int(el))
+            if step:                                  # same 15s beat, with how far along it is
+                step(min(i, total), total, int(el))
+        time.sleep(0.25)
     return None
 
 
@@ -305,7 +326,7 @@ def _Locator_save(uid, server, x, y):
 
 
 def best_point(rows, engine=None, uid=None, name=None):
-    """The player's HOME castle among their stored points â€” the only map point that carries
+    """The player's HOME castle among their stored points — the only map point that carries
     the player's name (protobuf field 14). Verified against the owner uid AND, when known,
     the player's real name, so a changed-hands or mislabelled tile never returns the wrong
     castle. Returns None when the castle isn't in the stored scan, so the caller scans live."""
@@ -315,11 +336,11 @@ def best_point(rows, engine=None, uid=None, name=None):
     for r in sorted(rows, key=lambda r: (r["x"] < SHELTER_X, -r["x"]))[:12]:
         owner, lvl, nm = _tile_castle(engine, r["server"], r["x"], r["y"])
         if uid and str(owner) != str(uid):
-            continue                      # tile changed hands â€” it's someone else now
+            continue                      # tile changed hands — it's someone else now
         if not nm:
             continue                      # a command-centre/trap, not the home castle
         if key and db.name_key(nm) != key:
-            continue                      # carries a name, but not this player's â€” skip it
+            continue                      # carries a name, but not this player's — skip it
         db.upsert_castle(uid, r["server"], r["x"], r["y"], lvl)   # remember it: next time is instant
         return r                          # home castle: right owner + carries the player's name
     return None

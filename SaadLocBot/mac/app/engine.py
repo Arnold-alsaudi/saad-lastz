@@ -318,9 +318,43 @@ class Engine:
                     xy = (hits[0]["x"], hits[0]["y"])          # find() already returns display x
             except Exception as e:
                 self._logline("scan: " + ascii_only(str(e)))
+        if not xy and srv:
+            xy = self._full_scan(p, srv, name)
         if xy:
             info += " | X:%s Y:%s" % xy
         return [info]
+
+    def _full_scan(self, p, srv, name):
+        """Castle not stored: sweep the whole state silently (nothing written in the game chat),
+        showing progress in the app log every ~15s. Returns display (x, y) or None."""
+        if self._game is None:
+            try:
+                self._game = direct.Engine(log=lambda m: None)
+            except Exception as e:
+                self._logline("scan: no connection " + ascii_only(str(e)))
+                return None
+        self._logline("بيعمل سكان لسيرفر %s يدوّر على %s ..." % (srv, name))
+        self._set("running", "سكان #%s: %s" % (srv, name))
+        hint = db.conn().execute("SELECT * FROM positions WHERE uid=?", (p["uid"],)).fetchall()
+
+        def step(i, total, sec):
+            pct = int(i * 100 / max(1, total))
+            left = int(sec * (total - i) / max(1, i))
+            msg = "سكان #%s: %s — %d%% (فاضل %s)" % (srv, name, pct, self._fmt_time(left))
+            self._logline(msg)
+            self._set("running", msg)
+
+        try:
+            r = locate.scan_for(self._game, srv, p["uid"], hint_rows=hint, step=step,
+                                stop=lambda: not self.running)
+        except Exception as e:
+            self._logline("scan: " + ascii_only(str(e)))
+            r = None
+        if r:
+            self._logline("لقاه: %s X:%s Y:%s" % (name, r[0] - 1, r[1]))
+            return (r[0] - 1, r[1])
+        self._logline("السكان خلص ومش لاقي قلعة %s" % name)
+        return None
 
     @staticmethod
     def _fmt(n):
