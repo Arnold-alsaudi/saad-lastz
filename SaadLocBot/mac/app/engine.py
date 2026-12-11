@@ -74,8 +74,9 @@ def parse_command(text, prefix, lo, hi):
         kind, parts = "info", parts[1:]
     server, name_parts = None, []
     for tok in parts:
-        digits = "".join(c for c in tok if c.isdigit())
-        if digits and digits == tok and lo <= int(digits) <= hi:
+        bare = tok.lstrip("#")                     # chat/OCR often writes the server as "#405"
+        digits = "".join(c for c in bare if c.isdigit())
+        if digits and digits == bare and lo <= int(digits) <= hi:
             server = int(digits)
             break
         name_parts.append(tok)
@@ -192,7 +193,8 @@ class Engine:
         except Exception as e:
             return self._set("error", "مشكلة في الاتصال باللعبة: " + ascii_only(str(e)))
         self.running = True
-        self._seen.clear()
+        # keep _seen across restarts: a command still sitting on screen shouldn't be re-answered
+        # just because the user pressed STOP then START.
         self._logline("بدأ المراقبة")
         import threading
         self._thread = threading.Thread(target=self.run, daemon=True)
@@ -233,14 +235,29 @@ class Engine:
             return
         box = read.get("input_box") or read.get("send_button")
         cmds = read.get("commands") or []
-        new = [c for c in cmds if c.get("text")
-               and db.name_key(c["text"]) and db.name_key(c["text"]) not in self._seen]
+        # dedup on the PLAYER being asked (name + server), not the raw OCR text — OCR noise makes
+        # the same command read slightly differently each frame, which used to trigger re-answers.
+        new, keys = [], set()
+        for c in cmds:
+            key = self._cmd_key(c.get("text"))
+            if not key or key in self._seen or key in keys:
+                continue
+            keys.add(key)
+            new.append(c)
         if not new:
             return self._set("running", "بيراقب الشات")
         for c in new:
             if not self.running:
                 break
             self.handle(c, win, box)
+
+    def _cmd_key(self, text):
+        """Stable dedup key for a command: name + server, independent of OCR noise."""
+        lo, hi = int(self.cfg["server_from"]), int(self.cfg["server_to"])
+        cmd = parse_command(text, self.cfg.get("prefix") or "!", lo, hi)
+        if not cmd:
+            return None
+        return db.name_key(cmd["name"]) + "#" + str(cmd["server"] or "")
 
     def read_chat(self, jpeg):
         """Free on-device OCR (macOS Vision) — no API key. Reads the chat lines, pulls out any
@@ -272,11 +289,11 @@ class Engine:
         return {"commands": cmds, "input_box": [ix, iy]}
 
     def handle(self, c, win, box):
-        self._seen.append(db.name_key(c["text"]))
         lo, hi = int(self.cfg["server_from"]), int(self.cfg["server_to"])
         cmd = parse_command(c["text"], self.cfg.get("prefix") or "!", lo, hi)
         if not cmd:
             return
+        self._seen.append(db.name_key(cmd["name"]) + "#" + str(cmd["server"] or ""))
         self._set("running", "بيدور على " + ascii_only(cmd["name"]))
         replies = self.lookup_reply(cmd)
         if not replies:
@@ -302,11 +319,18 @@ class Engine:
         srv = cmd["server"] or p["server"]
         name = ascii_only(p["name"]) or "player"
         tag = "[%s]" % ascii_only(p["tag"]) if p["tag"] else ""
-        # ONE final message: info + castle coordinates (nothing sent while still searching)
+        # TWO messages, both only after the search is done:
+        #  1) the info line (power / migration)
+        #  2) the location ON ITS OWN, in the game's share format so it shows as a clickable spot
         power = p["power"] if p["power"] is not None else p["migrate_power"]
-        info = "%s%s #%s | Power: %s" % (tag, name, srv, self._fmt(power))
-        if p["migrate_power"]:
-            info += " | Mig: %s" % self._fmt(p["migrate_power"])
+        ally = ascii_only(p["alliance"]) if p["alliance"] else ""
+        ally_txt = ("%s (%s)" % (ally, ascii_only(p["tag"]))) if (ally and p["tag"]) else (ally or tag or "-")
+        parts = ["Player: %s" % name,
+                 "Alliance: %s" % ally_txt,
+                 "Server: #%s" % srv,
+                 "Power: %s" % self._fmt(power),
+                 "Mig: %s" % self._fmt(p["migrate_power"])]
+        info = " | ".join(parts)
         xy = None
         cas = db.get_castle(p["uid"], srv) if srv else None
         if cas:
@@ -320,9 +344,11 @@ class Engine:
                 self._logline("scan: " + ascii_only(str(e)))
         if not xy and srv:
             xy = self._full_scan(p, srv, name)
+        replies = [info]
         if xy:
-            info += " | X:%s Y:%s" % xy
-        return [info]
+            # same shape the game uses when a player shares a spot -> renders as a location link
+            replies.append("%s%s [#:%s X:%s Y:%s]" % (tag, name, srv, xy[0], xy[1]))
+        return replies
 
     def _full_scan(self, p, srv, name):
         """Castle not stored: sweep the whole state silently (nothing written in the game chat),
