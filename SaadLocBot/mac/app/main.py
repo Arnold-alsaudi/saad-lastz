@@ -265,17 +265,16 @@ class Api:
     def open_url(self, url):
         macos.open_url(url)
 
-    # ---- import a data pack (gamebot.db + login.bin) from a .zip the owner sends
+    # ---- import a data pack from a .zip the owner sends (or the gamebot.db file directly)
     def import_data(self):
+        # no file-type filter: on macOS a bad filter can grey out the .zip so nothing is selectable
         try:
-            picked = self._window.create_file_dialog(
-                webview.OPEN_DIALOG, allow_multiple=False,
-                file_types=("Zip (*.zip)", "All files (*.*)"))
+            picked = self._window.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=False)
         except Exception as e:
             return "فشل فتح النافذة: " + str(e)
         if not picked:
             return "اتلغى"
-        zpath = picked[0] if isinstance(picked, (list, tuple)) else picked
+        path = picked[0] if isinstance(picked, (list, tuple)) else picked
 
         # stop the bot and release every db/game handle before we overwrite the files
         try:
@@ -292,21 +291,36 @@ class Api:
             pass
         self._engine._game = None
 
-        import zipfile
         got = []
         try:
-            with zipfile.ZipFile(zpath) as z:
-                members = {os.path.basename(n): n for n in z.namelist() if not n.endswith("/")}
-                for base in ("gamebot.db", "login.bin"):
-                    if base in members:
-                        data = z.read(members[base])
-                        with open(os.path.join(CONFIG_DIR, base), "wb") as f:
-                            f.write(data)
-                        got.append(base)
+            if path.lower().endswith(".zip"):
+                import zipfile
+                with zipfile.ZipFile(path) as z:
+                    members = {os.path.basename(n): n for n in z.namelist() if not n.endswith("/")}
+                    for base in ("gamebot.db", "login.bin"):
+                        if base in members:
+                            with open(os.path.join(CONFIG_DIR, base), "wb") as f:
+                                f.write(z.read(members[base]))
+                            got.append(base)
+            else:
+                # they picked a file directly: take gamebot.db (and login.bin if it's beside it)
+                import shutil
+                base = os.path.basename(path).lower()
+                folder = os.path.dirname(path)
+                if base == "gamebot.db":
+                    shutil.copyfile(path, os.path.join(CONFIG_DIR, "gamebot.db"))
+                    got.append("gamebot.db")
+                    lb = os.path.join(folder, "login.bin")
+                    if os.path.exists(lb):
+                        shutil.copyfile(lb, os.path.join(CONFIG_DIR, "login.bin"))
+                        got.append("login.bin")
+                elif base == "login.bin":
+                    shutil.copyfile(path, os.path.join(CONFIG_DIR, "login.bin"))
+                    got.append("login.bin")
         except Exception as e:
             return "فشل فك الملف: " + str(e)
         if "gamebot.db" not in got:
-            return "الملف ده مش فيه gamebot.db — اختار ملف البيانات الصح"
+            return "اختار ملف data.zip (أو gamebot.db) — الملف ده مفيهوش قاعدة البيانات"
         # wipe any stale WAL/journal so the fresh database is read cleanly
         for ext in ("-wal", "-shm", "-journal"):
             p = os.path.join(CONFIG_DIR, "gamebot.db" + ext)
