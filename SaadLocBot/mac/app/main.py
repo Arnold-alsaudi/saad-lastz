@@ -265,6 +265,58 @@ class Api:
     def open_url(self, url):
         macos.open_url(url)
 
+    # ---- import a data pack (gamebot.db + login.bin) from a .zip the owner sends
+    def import_data(self):
+        try:
+            picked = self._window.create_file_dialog(
+                webview.OPEN_DIALOG, allow_multiple=False,
+                file_types=("Zip (*.zip)", "All files (*.*)"))
+        except Exception as e:
+            return "فشل فتح النافذة: " + str(e)
+        if not picked:
+            return "اتلغى"
+        zpath = picked[0] if isinstance(picked, (list, tuple)) else picked
+
+        # stop the bot and release every db/game handle before we overwrite the files
+        try:
+            self._engine.stop()
+        except Exception:
+            pass
+        t = getattr(self._engine, "_thread", None)
+        if t is not None and t.is_alive():
+            t.join(timeout=10)
+        try:
+            import db
+            db.close()
+        except Exception:
+            pass
+        self._engine._game = None
+
+        import zipfile
+        got = []
+        try:
+            with zipfile.ZipFile(zpath) as z:
+                members = {os.path.basename(n): n for n in z.namelist() if not n.endswith("/")}
+                for base in ("gamebot.db", "login.bin"):
+                    if base in members:
+                        data = z.read(members[base])
+                        with open(os.path.join(CONFIG_DIR, base), "wb") as f:
+                            f.write(data)
+                        got.append(base)
+        except Exception as e:
+            return "فشل فك الملف: " + str(e)
+        if "gamebot.db" not in got:
+            return "الملف ده مش فيه gamebot.db — اختار ملف البيانات الصح"
+        # wipe any stale WAL/journal so the fresh database is read cleanly
+        for ext in ("-wal", "-shm", "-journal"):
+            p = os.path.join(CONFIG_DIR, "gamebot.db" + ext)
+            try:
+                if os.path.exists(p):
+                    os.remove(p)
+            except OSError:
+                pass
+        return "ok:" + " + ".join(got)
+
 
 def main():
     if "--selftest" in sys.argv:

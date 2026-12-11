@@ -1,4 +1,4 @@
-﻿"""SQLite store shared by the capture service, the bot and the dashboard."""
+"""SQLite store shared by the capture service, the bot and the dashboard."""
 import json
 import os
 import sqlite3
@@ -100,6 +100,17 @@ DEFAULT_SETTINGS = {
 }
 
 
+def close():
+    """Drop this thread's cached connection (e.g. after the db file is replaced on disk)."""
+    c = getattr(_local, "conn", None)
+    if c is not None:
+        try:
+            c.close()
+        except Exception:
+            pass
+        _local.conn = None
+
+
 def conn():
     c = getattr(_local, "conn", None)
     if c is None:
@@ -121,7 +132,7 @@ def _confusables(key: str) -> str:
 
 
 def name_key(name: str) -> str:
-    """Case/space/accent-insensitive key used to match names typed in chat (Bannؤ™r69 == banner69)."""
+    """Case/space/accent-insensitive key used to match names typed in chat (Bannęr69 == banner69)."""
     import unicodedata
     s = unicodedata.normalize("NFKD", (name or "").lower())
     return "".join(ch for ch in s if ch.isalnum() and not unicodedata.combining(ch))
@@ -186,7 +197,7 @@ def find_players(name, server=None):
         return same[:5]
     if len(key) < 4:
         return []
-    # typo-tolerant: closest name (one or two letters off) â€” SIRSTONYSOPRANO -> SirTonySoprano
+    # typo-tolerant: closest name (one or two letters off) — SIRSTONYSOPRANO -> SirTonySoprano
     import difflib
     by_key = {}
     for r in everyone:
