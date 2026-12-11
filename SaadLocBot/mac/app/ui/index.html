@@ -90,7 +90,9 @@
     <h3>بيانات الاتصال</h3>
     <div id="dataState" class="hint">—</div>
     <div class="warn" id="dataWarn" style="display:none"></div>
+    <div class="row"><button onclick="importData()">📥 استيراد البيانات (ملف zip)</button><span id="impmsg" class="hint"></span></div>
     <div class="row"><button onclick="openData()">افتح مجلد البيانات</button></div>
+    <div class="hint">استيراد البيانات بيمسح القديمة ويحط ملف الداتا الجديد مكانها.</div>
   </div>
 
   <div class="card">
@@ -205,6 +207,15 @@ function dataInfo(all){
   window._dataDir = all.data_dir;
 }
 function openData(){ if(window._dataDir) api.open_url(window._dataDir); }
+async function importData(){
+  const m=$("impmsg"); m.textContent="...";
+  const r=await api.import_data();
+  if(String(r).startsWith("ok")){
+    m.innerHTML="<span class='ok'>اتحدّثت ✓ ("+String(r).slice(3)+")</span>";
+    const all=await api.get_all(); dataInfo(all);   // refresh login.bin status
+  } else if(r==="اتلغى"){ m.textContent=""; }
+  else { m.innerHTML="<span class='bad'>"+r+"</span>"; }
+}
 async function capture(){ $("capmsg").textContent="..."; const r=await api.capture_diag();
   const ok=String(r).startsWith("ok"); $("capmsg").textContent = ok?("✓ اتصوّرت — "+r.slice(3)):("✗ "+r);
   $("capmsg").className="hint "+(ok?"ok":"bad"); }
