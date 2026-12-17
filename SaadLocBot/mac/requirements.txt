@@ -8,3 +8,4 @@ pyobjc-framework-WebKit
 certifi
 anthropic>=2.0
 pillow
+zstandard
