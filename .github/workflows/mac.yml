@@ -48,6 +48,7 @@ jobs:
             --icon icon.icns --osx-bundle-identifier com.saad.lastz \
             --add-data "SaadLocBot/mac/app/ui:ui" --paths SaadLocBot/mac/app \
             --hidden-import webview.platforms.cocoa --exclude-module winos \
+            --collect-all zstandard \
             SaadLocBot/mac/app/main.py
 
       - name: Sign ad-hoc
