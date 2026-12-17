@@ -15,7 +15,7 @@ import time
 import db
 import sfs
 
-HOST, PORT = "15.197.67.229", 8505
+HOST, PORT = "15.197.67.229", 8959
 import paths
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOGIN_FILE = os.path.join(paths.base_dir(), "login.bin")

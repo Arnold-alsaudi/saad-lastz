@@ -6,11 +6,61 @@ Packet: header(1) + size(2, or 4 if header & 0x08) + body
 Body:   an SFSObject {c: controller, a: action, p: params}
         handshake c=0 a=0 آ· login c=0 a=1 آ· extension request c=1 a=13 p={c:cmd, r:-1, p:{...}}
 """
+import hashlib
+import hmac
 import socket
 import struct
 import threading
 import time
 import zlib
+
+try:
+    import zstandard as _zstd
+    _zdctx = _zstd.ZstdDecompressor()
+except Exception:                      # zstandard not available -> v1 packets can't be read
+    _zstd = None
+    _zdctx = None
+
+# --- "v1" compression (ApsZstdV1): obfuscated zstd the game switched to in late 2026 ---
+# Frame = 8-byte header/nonce + zstd frame whose first 128 bytes are XOR'd with a keystream.
+# keystream block i = HMAC-SHA256(key, frame[0:4] + frame[4:8] + be32(i)); XOR min(128, len-8)
+# bytes from offset 8; then the zstd magic is written at [4:8] and the zstd frame is [4:].
+_V1_MAGIC = b"\xb8\x97\x08\xfb"
+_V1_KEY = b"+PjMAHtF1GMfuWlXKRb6lZs6d59T9gx5UJyoXrAzSbQ="     # the base64 string itself, as UTF-8
+_ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
+
+
+def _decompress_v1(frame: bytes) -> bytes:
+    if _zdctx is None:
+        raise RuntimeError("zstandard is required to read v1-compressed packets")
+    count = len(frame)
+    buf = bytearray(frame)
+    n0, n1 = frame[0:4], frame[4:8]
+    xorlen = min(128, count - 8)
+    pos, blk, done = 8, 0, 0
+    while done < xorlen:
+        ks = hmac.new(_V1_KEY, n0 + n1 + struct.pack(">I", blk), hashlib.sha256).digest()
+        take = min(32, xorlen - done)
+        for j in range(take):
+            buf[pos + j] ^= ks[j]
+        pos += 32
+        done += take
+        blk += 1
+    buf[4:8] = _ZSTD_MAGIC
+    zf = bytes(buf[4:count])
+    try:
+        return _zdctx.decompress(zf)
+    except Exception:
+        import io
+        return _zdctx.stream_reader(io.BytesIO(zf)).read()
+
+
+def _decompress(body: bytes) -> bytes:
+    """Compressed packet body -> plain SFSObject bytes (handles both zlib and the new v1)."""
+    if body[:4] == _V1_MAGIC:
+        return _decompress_v1(body)
+    return zlib.decompress(body)
+
 
 NULL, BOOL, BYTE, SHORT, INT, LONG, FLOAT, DOUBLE, STRING = 0, 1, 2, 3, 4, 5, 6, 7, 8
 BOOL_A, BYTE_A, SHORT_A, INT_A, LONG_A, FLOAT_A, DOUBLE_A, STRING_A, ARRAY, OBJECT = range(9, 19)
@@ -174,7 +224,7 @@ class Client:
                     body = bytes(self.buf[off:off + n])
                     del self.buf[:off + n]
                     if h & 0x20:
-                        body = zlib.decompress(body)
+                        body = _decompress(body)
                     try:
                         msg = decode(body)
                     except Exception as e:
